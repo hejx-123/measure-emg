@@ -29,7 +29,6 @@ extern "C" {
 #include "main.h"
 
 /* USER CODE BEGIN Includes */
-float StartAndGetResult();
 /* USER CODE END Includes */
 
 extern ADC_HandleTypeDef hadc1;

@@ -21,25 +21,7 @@
 #include "adc.h"
 
 /* USER CODE BEGIN 0 */
-ADC_HandleTypeDef hadc1;
-DMA_HandleTypeDef hdma_adc1;
-uint16_t AD_Value[4];
-HAL_StatusTypeDef hhStatue;
-uint16_t ADC_v[4];
-float StartAndGetResult()
-{
-    //重新设置计数器，让它实现再次转运
-    hhStatue=HAL_ADC_Start_DMA(&hadc1,(uint32_t*)ADC_v,1);//开始ADC转换
-    if(hhStatue!=HAL_OK)//读取失败
-    {
-	
-    }
-    while(hdma_adc1.State!=HAL_DMA_STATE_READY);//等待DMA转运数据完成
-		
 
-    HAL_ADC_Stop_DMA(&hadc1); //停止ADC转换
-		return (ADC_v[0]*3.3/4095);
-}
 /* USER CODE END 0 */
 
 ADC_HandleTypeDef hadc1;
@@ -116,7 +98,7 @@ void HAL_ADC_MspInit(ADC_HandleTypeDef* adcHandle)
     hdma_adc1.Init.MemInc = DMA_MINC_ENABLE;
     hdma_adc1.Init.PeriphDataAlignment = DMA_PDATAALIGN_HALFWORD;
     hdma_adc1.Init.MemDataAlignment = DMA_MDATAALIGN_HALFWORD;
-    hdma_adc1.Init.Mode = DMA_NORMAL;
+    hdma_adc1.Init.Mode = DMA_CIRCULAR;
     hdma_adc1.Init.Priority = DMA_PRIORITY_LOW;
     if (HAL_DMA_Init(&hdma_adc1) != HAL_OK)
     {

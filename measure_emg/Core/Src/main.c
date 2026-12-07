@@ -26,7 +26,6 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "stdio.h"
 
 /* USER CODE END Includes */
 
@@ -59,8 +58,34 @@ void SystemClock_Config(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-float voltage[6]={0};
-uint32_t adc_v[1200]={0};
+#define EMG_QUEUE_SIZE 128U
+#define EMG_QUEUE_MASK (EMG_QUEUE_SIZE - 1U)
+
+static volatile uint32_t adc_dma_sample;
+static volatile uint16_t emg_queue[EMG_QUEUE_SIZE];
+static volatile uint32_t emg_head;
+static volatile uint32_t emg_tail;
+
+/* Inspect through SWD without adding diagnostic lines to the data stream. */
+volatile struct {
+  uint32_t acquired;
+  uint32_t sent;
+  uint32_t dropped;
+  uint32_t uart_errors;
+} emg_stats;
+
+static HAL_StatusTypeDef EMG_SendSample(uint16_t sample)
+{
+  uint8_t line[6];
+  uint32_t begin = sizeof(line) - 1U;
+  line[begin] = '\n';
+  do {
+    line[--begin] = (uint8_t)('0' + sample % 10U);
+    sample /= 10U;
+  } while (sample != 0U);
+  return HAL_UART_Transmit(&huart1, &line[begin],
+                           (uint16_t)(sizeof(line) - begin), 20U);
+}
 /* USER CODE END 0 */
 
 /**
@@ -96,11 +121,16 @@ int main(void)
   MX_USART1_UART_Init();
   MX_ADC1_Init();
   /* USER CODE BEGIN 2 */
-	HAL_TIM_PWM_Start(&htim2,TIM_CHANNEL_2); //开启定时器PWM模式
-	HAL_ADC_Start_DMA(&hadc1, (uint32_t*)adc_v, 1);
-//	HAL_ADC_Start(&hadc1);  //启动ADC转换
-	HAL_Delay(100);
-//	printf("okokokok");
+  /* Arm circular DMA once; only TIM2_CC2 triggers subsequent conversions. */
+  if (HAL_ADC_Start_DMA(&hadc1, (uint32_t *)&adc_dma_sample, 1U) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  __HAL_DMA_DISABLE_IT(hadc1.DMA_Handle, DMA_IT_HT);
+  if (HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_2) != HAL_OK)
+  {
+    Error_Handler();
+  }
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -110,10 +140,22 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-//			HAL_ADC_Start(&hadc1);
-//			adc_v[0]=HAL_ADC_GetValue(&hadc1);
-//			printf("%d\n",adc_v[0]);
-		
+    uint32_t tail = emg_tail;
+    if (tail != emg_head)
+    {
+      __DMB();
+      uint16_t sample = emg_queue[tail];
+      __DMB();
+      emg_tail = (tail + 1U) & EMG_QUEUE_MASK;
+      if (EMG_SendSample(sample) == HAL_OK)
+      {
+        emg_stats.sent++;
+      }
+      else
+      {
+        emg_stats.uart_errors++;
+      }
+    }
   }
   /* USER CODE END 3 */
 }
@@ -166,10 +208,19 @@ void SystemClock_Config(void)
 /* USER CODE BEGIN 4 */
 void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef* hadc)
 {
-  if(hadc->Instance == ADC1)
+  if (hadc->Instance == ADC1)
   {
-    for(int i=0; i<1; i++) printf("%d\n", adc_v[i]);
-		HAL_ADC_Start_DMA(&hadc1, (uint32_t*)adc_v, 1);
+    uint32_t head = emg_head;
+    uint32_t next = (head + 1U) & EMG_QUEUE_MASK;
+    emg_stats.acquired++;
+    if (next == emg_tail)
+    {
+      emg_stats.dropped++;
+      return;
+    }
+    emg_queue[head] = (uint16_t)adc_dma_sample;
+    __DMB();
+    emg_head = next;
   }
 }
 /* USER CODE END 4 */
